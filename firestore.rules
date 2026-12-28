@@ -112,7 +112,7 @@ service cloud.firestore {
     // ── Collections ─────────────────────────────────────────────────
     match /customers/{customerId} {
       allow get: if isValidId(customerId);
-      allow list: if resource.data.name is string;
+      allow list: if request.query.limit != null && request.query.limit <= 200;
       allow create: if isValidId(customerId)
         && isValidCustomer(incoming())
         && incoming().id == customerId;
@@ -127,11 +127,11 @@ service cloud.firestore {
 
     match /entries/{entryId} {
       allow get: if isValidId(entryId);
-      allow list: if resource.data.customerId is string;
+      allow list: if request.query.limit != null && request.query.limit <= 1000;
       allow create: if isValidId(entryId)
         && isValidEntry(incoming())
         && incoming().id == entryId
-        && exists(/databases/$(database)/documents/customers/$(incoming().customerId));
+        && existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId));
       allow update: if isValidId(entryId)
         && isValidEntry(incoming())
         && incoming().id == existing().id
@@ -150,7 +150,7 @@ service cloud.firestore {
 
     match /changeHistory/{historyId} {
       allow get: if isValidId(historyId);
-      allow list: if resource.data.entityId is string;
+      allow list: if request.query.limit != null && request.query.limit <= 250;
       allow create: if isValidId(historyId)
         && isValidChangeHistory(incoming())
         && incoming().id == historyId;
