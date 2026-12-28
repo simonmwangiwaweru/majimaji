@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#FAF0F2"/>
+  <rect x="34" y="34" width="444" height="444" rx="72" fill="#FDF5F6" stroke="#1E1E1E" stroke-width="18"/>
+  <!-- Soft concentric water ripples -->
+  <ellipse cx="256" cy="368" rx="148" ry="42" fill="none" stroke="#155FA8" stroke-width="12" stroke-opacity="0.35"/>
+  <ellipse cx="256" cy="368" rx="96" ry="26" fill="none" stroke="#155FA8" stroke-width="12" stroke-opacity="0.68"/>
+  <!-- Yellow jerrycan mark -->
+  <g transform="translate(178, 128)">
+    <path d="M22 44 L108 44 L138 74 L138 214 C138 228 128 238 114 238 L24 238 C10 238 0 228 0 214 L0 74 C0 56 10 44 22 44 Z" fill="#F6B800" stroke="#1E1E1E" stroke-width="16" stroke-linejoin="round"/>
+    <rect x="20" y="68" width="52" height="22" rx="11" fill="#FAF0F2" stroke="#1E1E1E" stroke-width="12"/>
+    <rect x="86" y="14" width="38" height="30" rx="8" fill="#155FA8" stroke="#1E1E1E" stroke-width="14"/>
+    <path d="M26 116 H112 V204 H26 Z" fill="none" stroke="#1E1E1E" stroke-width="10" stroke-opacity="0.72"/>
+    <line x1="34" y1="124" x2="104" y2="196" stroke="#1E1E1E" stroke-width="10" stroke-opacity="0.6"/>
+    <line x1="104" y1="124" x2="34" y2="196" stroke="#1E1E1E" stroke-width="10" stroke-opacity="0.6"/>
+  </g>
+  <!-- Blue water drop accent -->
+  <path d="M138 164 C162 200 176 220 176 240 A38 38 0 1 1 100 240 C100 220 114 200 138 164 Z" fill="#155FA8" stroke="#1E1E1E" stroke-width="14"/>
+  <path d="M119 237 C119 224 125 210 132 195" fill="none" stroke="#FAF0F2" stroke-width="8" stroke-linecap="round"/>
+</svg>

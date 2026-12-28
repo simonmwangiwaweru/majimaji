@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "Customer": {
+      "title": "Customer",
+      "description": "A family water customer account accepting names, numbers, and nicknames.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameLower": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "plot": { "type": "string", "maxLength": 120 },
+        "promisedDate": { "type": "string", "maxLength": 16 },
+        "promisedDateHistory": { "type": "array", "description": "Previous promised dates preserved when due date changes (bounded <= 30)." },
+        "createdBy": { "type": "string", "enum": ["Simon", "Dad", "Mom", "Francis"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "nameLower", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WaterEntry": {
+      "title": "WaterEntry",
+      "description": "Append-only style water sale, payment, advance, or collection entry with soft delete for recycle bin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["sale", "payment", "advance", "collect"] },
+        "jerrycansTaken": { "type": "integer" },
+        "amountPaid": { "type": "number" },
+        "description": { "type": "string", "maxLength": 200 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "promisedDate": { "type": "string", "maxLength": 16 },
+        "recordedBy": { "type": "string", "enum": ["Simon", "Dad", "Mom", "Francis"] },
+        "offlineOwedSnapshot": { "type": "integer" },
+        "source": { "type": "string", "enum": ["manual", "voice", "seed"] },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 40 },
+        "deletedBy": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerId", "customerName", "type", "jerrycansTaken", "amountPaid", "date", "recordedBy", "deleted", "createdAt", "updatedAt"]
+    },
+    "ChangeHistory": {
+      "title": "ChangeHistory",
+      "description": "Immutable audit log of every edit, delete, restore, and promised-date change.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityType": { "type": "string", "enum": ["entry", "customer"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "enum": ["edit", "delete", "restore", "due_date_change"] },
+        "summary": { "type": "string", "maxLength": 240 },
+        "previousData": { "type": "object" },
+        "nextData": { "type": "object" },
+        "editedBy": { "type": "string", "enum": ["Simon", "Dad", "Mom", "Francis"] },
+        "editedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "entityType", "entityId", "customerId", "action", "editedBy", "editedAt"]
+    },
+    "AppMeta": {
+      "title": "AppMeta",
+      "description": "Shared operational state for seeding flag and daily reminder status.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededAt": { "type": "string", "maxLength": 40 },
+        "seededBy": { "type": "string", "maxLength": 20 },
+        "lastSentDate": { "type": "string", "maxLength": 40 },
+        "lastSentStatus": { "type": "string", "maxLength": 120 },
+        "scheduledTime": { "type": "string", "maxLength": 40 }
+      }
+    }
+  },
+  "firestore": {
+    "/customers/{customerId}": {
+      "schema": { "$ref": "Customer" },
+      "description": "Family water customer accounts (no hard deletes)."
+    },
+    "/entries/{entryId}": {
+      "schema": { "$ref": "WaterEntry" },
+      "description": "Water sales, payments, advances, and collections (soft-deleted via deleted boolean)."
+    },
+    "/changeHistory/{historyId}": {
+      "schema": { "$ref": "ChangeHistory" },
+      "description": "Immutable audit log of edits, soft deletes, restores, and promised-date changes."
+    },
+    "/appMeta/{docId}": {
+      "schema": { "$ref": "AppMeta" },
+      "description": "Seed sentinel and daily reminder metadata."
+    }
+  }
+}

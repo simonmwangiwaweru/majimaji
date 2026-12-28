@@ -1,0 +1,175 @@
+rules_version = '2';
+
+// Majimaji Family Water Book — Firestore Security Rules
+// NOTE: Per project documentation, this family app opens directly with a shared
+// link and NO login screen. Anyone with the project/database ID could access
+// data if shared publicly; before wider public distribution, consider adding
+// Firebase Auth. These rules strictly enforce:
+//   - Zero permanent deletion on customers, entries, changeHistory, and appMeta
+//   - Strictly immutable changeHistory audit logs (no update or delete)
+//   - Strict schema/key allowlists, type checks, length bounds, and enum guards
+//   - Immutable identity fields (id, customerId, createdAt) on updates
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Reusable Primitives ─────────────────────────────────────────
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidAdmin(name) {
+      return name in ['Simon', 'Dad', 'Mom', 'Francis'];
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimestampStr(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isValidPromisedDate(val) {
+      return val == '' || isValidIsoDate(val);
+    }
+
+    // ── Validation Blueprints (match firebase-blueprint.json) ───────
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name', 'nameLower', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'nameLower', 'plot', 'promisedDate', 'promisedDateHistory', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.nameLower is string && data.nameLower.size() >= 1 && data.nameLower.size() <= 80
+        && (!('plot' in data) || (data.plot is string && data.plot.size() <= 120))
+        && (!('promisedDate' in data) || isValidPromisedDate(data.promisedDate))
+        && (!('promisedDateHistory' in data) || (data.promisedDateHistory is list && data.promisedDateHistory.size() <= 30))
+        && isValidAdmin(data.createdBy)
+        && isValidTimestampStr(data.createdAt)
+        && isValidTimestampStr(data.updatedAt);
+    }
+
+    function isValidEntry(data) {
+      return data.keys().hasAll(['id', 'customerId', 'customerName', 'type', 'jerrycansTaken', 'amountPaid', 'date', 'recordedBy', 'deleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'customerId', 'customerName', 'type', 'jerrycansTaken', 'amountPaid', 'description', 'date', 'promisedDate', 'recordedBy', 'offlineOwedSnapshot', 'source', 'deleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.type in ['sale', 'payment', 'advance', 'collect']
+        && data.jerrycansTaken is int && data.jerrycansTaken >= 0 && data.jerrycansTaken <= 500
+        && (data.amountPaid is int || data.amountPaid is float) && data.amountPaid >= 0 && data.amountPaid <= 500000
+        && (!('description' in data) || (data.description is string && data.description.size() <= 200))
+        && isValidIsoDate(data.date)
+        && (!('promisedDate' in data) || isValidPromisedDate(data.promisedDate))
+        && isValidAdmin(data.recordedBy)
+        && (!('offlineOwedSnapshot' in data) || (data.offlineOwedSnapshot is int && data.offlineOwedSnapshot >= 0 && data.offlineOwedSnapshot <= 500))
+        && (!('source' in data) || data.source in ['manual', 'voice', 'seed'])
+        && data.deleted is bool
+        && (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 40))
+        && (!('deletedBy' in data) || (data.deletedBy == '' || isValidAdmin(data.deletedBy)))
+        && isValidTimestampStr(data.createdAt)
+        && isValidTimestampStr(data.updatedAt);
+    }
+
+    function isValidChangeHistory(data) {
+      return data.keys().hasAll(['id', 'entityType', 'entityId', 'customerId', 'action', 'editedBy', 'editedAt'])
+        && data.keys().hasOnly(['id', 'entityType', 'entityId', 'customerId', 'action', 'summary', 'previousData', 'nextData', 'editedBy', 'editedAt'])
+        && isValidId(data.id)
+        && data.entityType in ['entry', 'customer']
+        && isValidId(data.entityId)
+        && isValidId(data.customerId)
+        && data.action in ['edit', 'delete', 'restore', 'due_date_change']
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 240))
+        && (!('previousData' in data) || data.previousData is map)
+        && (!('nextData' in data) || data.nextData is map)
+        && isValidAdmin(data.editedBy)
+        && isValidTimestampStr(data.editedAt);
+    }
+
+    function isValidAppMeta(data) {
+      return data.keys().hasOnly(['seeded', 'seededAt', 'seededBy', 'lastSentDate', 'lastSentStatus', 'scheduledTime'])
+        && (!('seeded' in data) || data.seeded is bool)
+        && (!('seededAt' in data) || (data.seededAt is string && data.seededAt.size() <= 40))
+        && (!('seededBy' in data) || (data.seededBy is string && data.seededBy.size() <= 20))
+        && (!('lastSentDate' in data) || (data.lastSentDate is string && data.lastSentDate.size() <= 40))
+        && (!('lastSentStatus' in data) || (data.lastSentStatus is string && data.lastSentStatus.size() <= 120))
+        && (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 40));
+    }
+
+    // ── Collections ─────────────────────────────────────────────────
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId);
+      allow list: if resource.data.name is string;
+      allow create: if isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().id == customerId;
+      allow update: if isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameLower', 'plot', 'promisedDate', 'promisedDateHistory', 'updatedAt']);
+      allow delete: if false; // Never permanently delete customer records
+    }
+
+    match /entries/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if resource.data.customerId is string;
+      allow create: if isValidId(entryId)
+        && isValidEntry(incoming())
+        && incoming().id == entryId
+        && exists(/databases/$(database)/documents/customers/$(incoming().customerId));
+      allow update: if isValidId(entryId)
+        && isValidEntry(incoming())
+        && incoming().id == existing().id
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Edit entry details
+          incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'type', 'jerrycansTaken', 'amountPaid', 'description', 'date', 'promisedDate', 'recordedBy', 'updatedAt']) ||
+          // Action 2: Soft-delete to recycle bin
+          (incoming().deleted == true && incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'deletedAt', 'deletedBy', 'updatedAt'])) ||
+          // Action 3: Restore from recycle bin
+          (incoming().deleted == false && incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'deletedAt', 'deletedBy', 'updatedAt']))
+        );
+      allow delete: if false; // Recycle bin only — no permanent deletion
+    }
+
+    match /changeHistory/{historyId} {
+      allow get: if isValidId(historyId);
+      allow list: if resource.data.entityId is string;
+      allow create: if isValidId(historyId)
+        && isValidChangeHistory(incoming())
+        && incoming().id == historyId;
+      allow update: if false; // Strictly immutable audit log
+      allow delete: if false; // Strictly immutable audit log
+    }
+
+    match /appMeta/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isValidId(docId) && isValidAppMeta(incoming());
+      allow update: if isValidId(docId) && isValidAppMeta(incoming());
+      allow delete: if false;
+    }
+
+    // Startup connection test document
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+  }
+}

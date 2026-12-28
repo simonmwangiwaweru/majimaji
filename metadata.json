@@ -1,0 +1,6 @@
+{
+  "name": "Majimaji",
+  "description": "Family water book for tracking water sales, debts, and advance payments in Nairobi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
