@@ -136,6 +136,7 @@ function MajimajiApp() {
   // Modal sheets
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [entrySheetMode, setEntrySheetMode] = useState<'manual' | 'voice'>('manual');
+  const [entryPrefillPaid, setEntryPrefillPaid] = useState<number | null>(null);
   const [editingEntry, setEditingEntry] = useState<WaterEntry | null>(null);
   const [customerSheetOpen, setCustomerSheetOpen] = useState(false);
   const [customerSheetMode, setCustomerSheetMode] = useState<'create' | 'due_date'>('create');
@@ -679,8 +680,9 @@ function MajimajiApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function openAddSheet(mode: 'manual' | 'voice', customerId?: string) {
+  function openAddSheet(mode: 'manual' | 'voice', customerId?: string, prefillPaid?: number) {
     setEditingEntry(null);
+    setEntryPrefillPaid(typeof prefillPaid === 'number' && prefillPaid > 0 ? prefillPaid : null);
     if (customerId) setActiveCustomerId(customerId);
     setEntrySheetMode(mode);
     setEntrySheetOpen(true);
@@ -1016,27 +1018,25 @@ function MajimajiApp() {
       : activeCustomer.isOverdue
         ? 'Overdue'
         : activeCustomer.balance > 0
-          ? 'On track'
+          ? 'Owing'
           : activeCustomer.balance < 0
             ? 'Credit'
-            : 'Clear';
+            : 'No debt';
 
     const flagReasons: string[] = [];
     if (activeCustomer.owesOverLimit) flagReasons.push('Over KSh 100');
     if (activeCustomer.pastPromisedDate) flagReasons.push(`${activeCustomer.daysPastDue}d past date`);
 
-    // Promised date progress bar
-    let barWidth = 72;
-    let markerPct = 72;
-    let barTitle = activeCustomer.balance < 0 ? 'Advance credit' : activeCustomer.balance === 0 ? 'Settled' : 'No due date set';
-    let barState = activeCustomer.balance < 0 ? 'Paid ahead' : activeCustomer.balance === 0 ? 'Clear' : 'Optional';
-    let leftLabel = activeCustomer.balance < 0 ? 'Advance' : 'Today';
-    let rightLabel =
-      activeCustomer.balance < 0
-        ? `${Math.floor((activeCustomer.absBalance / 20) * 3)} cans`
-        : 'Set date';
+    // Only show due-date progress bar when customer actually owes money AND has a promised date
+    const hasDueBar = activeCustomer.balance > 0 && Boolean(activeCustomer.effectivePromisedDate);
+    let barWidth = 0;
+    let markerPct = 100;
+    let barTitle = '';
+    let barState = '';
+    let leftLabel = '';
+    let rightLabel = '';
 
-    if (activeCustomer.balance > 0 && activeCustomer.effectivePromisedDate) {
+    if (hasDueBar) {
       const total = Math.max(1, diffDays(activeCustomer.cycleStartDate, activeCustomer.effectivePromisedDate));
       const elapsed = Math.max(0, diffDays(activeCustomer.cycleStartDate, today));
       if (activeCustomer.pastPromisedDate) {
@@ -1062,25 +1062,17 @@ function MajimajiApp() {
           <button type="button" className="glass-btn !text-[#11477D]" onClick={() => setScreen('home')}>
             <ChevronLeft size={20} /> Home
           </button>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              className="util-btn"
-              onClick={() => {
-                setCustomerSheetMode('due_date');
-                setCustomerSheetOpen(true);
-              }}
-            >
-              <Calendar size={14} /> Due date
-            </button>
-            <button
-              type="button"
-              className="glass-btn btn-yellow !min-h-[40px] !py-1.5 !px-3 !text-[13px]"
-              onClick={() => openAddSheet('manual', activeCustomer.id)}
-            >
-              + Entry
-            </button>
-          </div>
+          <button
+            type="button"
+            className="util-btn"
+            onClick={() => {
+              setCustomerSheetMode('due_date');
+              setCustomerSheetOpen(true);
+            }}
+            aria-label="Set due date"
+          >
+            <Calendar size={14} /> {activeCustomer.effectivePromisedDate ? formatShortDate(activeCustomer.effectivePromisedDate) : 'Due date'}
+          </button>
         </div>
 
         {/* Clean horizontal customer switcher (up to 6 recent/top) */}
@@ -1124,15 +1116,15 @@ function MajimajiApp() {
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="promised-box !p-2.5">
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#8F6300]">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#785200]">
                 Cans owed
               </span>
-              <span className="block mt-1 font-mono text-[17px] font-bold text-[#11477D]">
-                {activeCustomer.jerrycansOwed} {activeCustomer.jerrycansOwed === 1 ? 'can' : 'cans'}
+              <span className="block mt-1 font-display text-[20px] text-[#11477D]">
+                {activeCustomer.jerrycansOwed}
               </span>
             </div>
             <div className="promised-box !p-2.5">
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#8F6300]">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#785200]">
                 Status
               </span>
               <span className="block mt-1 font-mono text-[17px] font-bold" style={{ color: statusColor }}>
@@ -1141,27 +1133,50 @@ function MajimajiApp() {
             </div>
           </div>
 
-          <div className="promised-box">
-            <div className="flex items-baseline justify-between gap-2 mb-2 text-[14px] font-bold text-[#11477D]">
-              <span>{barTitle}</span>
-              <span style={{ color: statusColor }}>{barState}</span>
-            </div>
-            <div className="progress-track" role="progressbar" aria-valuenow={barWidth} aria-valuemin={0} aria-valuemax={100}>
-              <div className={`progress-fill progress-fill--${activeCustomer.status}`} style={{ width: `${barWidth}%` }} />
-              <div className="progress-marker" style={{ left: `${markerPct}%` }} />
-            </div>
-            <div className="flex justify-between mt-1.5 text-[12px] font-bold text-[#8F6300]">
-              <span>{leftLabel}</span>
-              <span>{rightLabel}</span>
-            </div>
-            {Array.isArray(activeCustomer.promisedDateHistory) &&
-              activeCustomer.promisedDateHistory.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-[#1E1E1E]/15 text-[12px] text-[#5A4B45]">
-                  <strong className="text-[#8F6300]">Earlier due dates:</strong>{' '}
-                  {activeCustomer.promisedDateHistory.map((d) => formatShortDate(d)).join(', ')}
-                </div>
-              )}
+          {/* Direct actions to record amount owed or settle exact balance */}
+          <div className={activeCustomer.balance > 0 ? 'grid grid-cols-2 gap-2' : 'flex'}>
+            <button
+              type="button"
+              className="glass-btn btn-yellow w-full"
+              onClick={() => openAddSheet('manual', activeCustomer.id)}
+            >
+              <PlusSquare size={18} /> Add amount owed
+            </button>
+            {activeCustomer.balance > 0 && (
+              <button
+                type="button"
+                className="glass-btn btn-green w-full"
+                onClick={() => openAddSheet('manual', activeCustomer.id, activeCustomer.absBalance)}
+              >
+                Pay {formatKSh(activeCustomer.absBalance)}
+              </button>
+            )}
           </div>
+
+          {hasDueBar && (
+            <div className="promised-box">
+              <div className="flex items-baseline justify-between gap-2 mb-2 text-[14px] font-bold text-[#11477D]">
+                <span>{barTitle}</span>
+                <span style={{ color: statusColor }}>{barState}</span>
+              </div>
+              <div className="progress-track" role="progressbar" aria-valuenow={barWidth} aria-valuemin={0} aria-valuemax={100}>
+                <div className={`progress-fill progress-fill--${activeCustomer.status}`} style={{ width: `${barWidth}%` }} />
+                <div className="progress-marker" style={{ left: `${markerPct}%` }} />
+              </div>
+              <div className="flex justify-between mt-1.5 text-[12px] font-bold text-[#785200]">
+                <span>{leftLabel}</span>
+                <span>{rightLabel}</span>
+              </div>
+            </div>
+          )}
+
+          {Array.isArray(activeCustomer.promisedDateHistory) &&
+            activeCustomer.promisedDateHistory.length > 0 && (
+              <div className="text-[12px] text-[#4B4742]">
+                <strong className="text-[#785200]">Earlier due dates:</strong>{' '}
+                {activeCustomer.promisedDateHistory.map((d) => formatShortDate(d)).join(', ')}
+              </div>
+            )}
 
           {/* Toggle between Entry History & Change Audit Log */}
           <div className="flex items-center justify-between gap-2 pt-1">
@@ -1195,9 +1210,7 @@ function MajimajiApp() {
               </ul>
             )
           ) : activeCustomer.entries.length === 0 ? (
-            <p className="m-0 text-[14px] text-[#5A4B45]">
-              No entries yet. Tap “+ Entry” or the yellow mic button to record water or payment.
-            </p>
+            <p className="m-0 text-[13px] text-[#4B4742]">No entries yet</p>
           ) : (
             <ul className="list-none m-0 p-0 divide-y divide-[#1E1E1E]/15">
               {activeCustomer.entries.map((entry) => {
@@ -1288,8 +1301,8 @@ function MajimajiApp() {
       </div>
 
       {deletedEntries.length === 0 ? (
-        <div className="glass-card p-6 text-center text-[#5A4B45] font-bold">
-          Recycle bin is empty. Deleted entries wait safely here so you can restore them anytime.
+        <div className="glass-card p-6 text-center text-[#4B4742] font-bold">
+          Bin is empty
         </div>
       ) : (
         <div className="customer-list">
@@ -1353,8 +1366,7 @@ function MajimajiApp() {
             onClick={() => setScreen('home')}
             aria-label="Home"
           >
-            <Home size={21} />
-            <span>Home</span>
+            <Home size={23} />
           </button>
 
           <button
@@ -1384,18 +1396,21 @@ function MajimajiApp() {
             onClick={() => openAddSheet('manual', activeCustomer?.id)}
             aria-label="Add entry"
           >
-            <PlusSquare size={21} />
-            <span>Add</span>
+            <PlusSquare size={23} />
           </button>
 
           <button
             type="button"
             className={`nav-btn ${screen === 'bin' ? 'is-active' : ''}`}
             onClick={() => setScreen('bin')}
-            aria-label="Bin"
+            aria-label={deletedEntries.length > 0 ? `Bin (${deletedEntries.length})` : 'Bin'}
           >
-            <Trash2 size={21} />
-            <span>Bin{deletedEntries.length > 0 ? ` (${deletedEntries.length})` : ''}</span>
+            <Trash2 size={23} />
+            {deletedEntries.length > 0 && (
+              <span className="nav-badge" aria-hidden="true">
+                {deletedEntries.length}
+              </span>
+            )}
           </button>
         </nav>
       </div>
@@ -1409,11 +1424,13 @@ function MajimajiApp() {
         today={today}
         customers={summaries}
         preselectedCustomerId={activeCustomer?.id}
+        prefillAmountPaid={entryPrefillPaid}
         editingEntry={editingEntry}
         isOnline={isOnline}
         onClose={() => {
           setEntrySheetOpen(false);
           setEditingEntry(null);
+          setEntryPrefillPaid(null);
         }}
         onSave={handleSaveEntry}
       />

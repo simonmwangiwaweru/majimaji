@@ -71,7 +71,7 @@ export default defineConfig(() => {
               urlPattern: /\/assets\/majimaji_bg_loop\.mp4$/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'majimaji-video-cache-v2',
+                cacheName: 'majimaji-video-cache-v3',
                 expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },

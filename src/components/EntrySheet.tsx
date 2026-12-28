@@ -12,7 +12,6 @@ import {
 import {
   computePricingStep,
   formatKSh,
-  inferEntryType,
   matchCustomersByVoiceName,
 } from '../lib/pricing';
 
@@ -24,6 +23,7 @@ interface EntrySheetProps {
   today: string;
   customers: CustomerSummary[];
   preselectedCustomerId?: string;
+  prefillAmountPaid?: number | null;
   editingEntry?: WaterEntry | null;
   isOnline: boolean;
   onClose: () => void;
@@ -52,6 +52,7 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
   today,
   customers,
   preselectedCustomerId,
+  prefillAmountPaid,
   editingEntry,
   isOnline,
   onClose,
@@ -104,14 +105,22 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
       setCustomerId(preselectedCustomerId || customers[0]?.id || '');
       setNewCustomerName('');
       setJerrycans('0');
-      setAmountPaid('0');
+      setAmountPaid(
+        typeof prefillAmountPaid === 'number' && prefillAmountPaid > 0
+          ? String(Math.round(prefillAmountPaid))
+          : '0',
+      );
       setIsAdvance(false);
-      setDescription('');
+      setDescription(
+        typeof prefillAmountPaid === 'number' && prefillAmountPaid > 0
+          ? 'Payment'
+          : '',
+      );
       setDate(today);
       setPromisedDate('');
       setSource('manual');
     }
-  }, [open, initialMode, editingEntry, preselectedCustomerId, today, customers]);
+  }, [open, initialMode, editingEntry, preselectedCustomerId, prefillAmountPaid, today, customers]);
 
   // Cleanup recorder if sheet closes
   useEffect(() => {
@@ -223,9 +232,27 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
         }),
       });
 
-      const data = (await resp.json()) as VoiceParsedResult & { error?: string };
+      const rawText = await resp.text();
+      let data: Partial<VoiceParsedResult> & { error?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          if (resp.status === 404) {
+            throw new Error(
+              'Voice AI route (/api/voice/parse) was not found on this deployment. Redeploy with the latest /api folder or use Fill manually.',
+            );
+          }
+          throw new Error(
+            rawText.slice(0, 120) || 'Voice AI returned an unexpected response. Please try again or fill manually.',
+          );
+        }
+      }
       if (!resp.ok) {
         throw new Error(data.error || 'Could not process voice note.');
+      }
+      if (!data.parsed) {
+        throw new Error('Could not understand the voice response. Please try again or fill manually.');
       }
 
       setTranscript(data.transcript || '');
@@ -238,6 +265,7 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
       if (p.promisedDate) setPromisedDate(p.promisedDate);
       setSource('voice');
 
+      let note = p.ambiguityNote || '';
       if (p.customerName) {
         const matches = matchCustomersByVoiceName(p.customerName, customers);
         if (matches.length === 1) {
@@ -246,23 +274,16 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
           setVoiceCandidates([]);
         } else if (matches.length > 1) {
           setVoiceCandidates(matches);
-          setAmbiguityNote(
-            p.ambiguityNote || `"${p.customerName}" matches multiple customers. Please pick one below.`,
-          );
+          note = note || `"${p.customerName}" matches multiple customers. Please pick one below.`;
         } else {
           setCustomerId('__new__');
           setNewCustomerName(p.customerName);
-          setAmbiguityNote(
-            p.ambiguityNote || `"${p.customerName}" is not yet in the book — confirm to create or pick an existing customer.`,
-          );
+          note = note || `"${p.customerName}" is not yet in the book — confirm to create or pick an existing customer.`;
         }
       } else {
-        setAmbiguityNote(p.ambiguityNote || 'Please choose the customer before saving.');
+        note = note || 'Please choose the customer before saving.';
       }
-
-      if (p.ambiguityNote && !ambiguityNote) {
-        setAmbiguityNote(p.ambiguityNote);
-      }
+      setAmbiguityNote(note);
 
       // Move to manual review form so the admin ALWAYS checks before saving
       setMode('manual');
@@ -318,85 +339,89 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
 
   if (!open) return null;
 
-  const entryTypeLabel = inferEntryType(takenNum, paidNum, isAdvance, baseOwedBefore);
-
   return (
     <div className="sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={editingEntry ? 'Edit entry' : 'Add water entry'}>
       <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="m-0 font-display text-[22px] text-[#11477D] leading-tight">
-              {editingEntry ? 'Edit entry' : 'Record water entry'}
-            </h2>
-            <p className="m-0 text-[12px] font-bold text-[#8F6300] uppercase tracking-wider mt-0.5">
-              3 jerrycans = KSh 20 · Owed cans used first
-            </p>
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            {editingEntry && (
+              <h2 className="m-0 font-display text-[21px] text-[#11477D] leading-tight">
+                Edit entry
+              </h2>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="glass-btn !min-h-[44px] !min-w-[44px] !p-0 text-[#7F1B1B]"
+            className="glass-btn !min-h-[44px] !min-w-[44px] !p-0 text-[#7F1B1B] ml-auto"
             aria-label="Close"
           >
             <X size={20} />
           </button>
         </div>
 
-        {/* Recorded By (Remembered per phone) */}
-        <div>
-          <span className="field-label">Recorded by</span>
-          <div className="grid grid-cols-4 gap-1.5">
-            {ADMINS.map((name) => (
-              <button
-                key={name}
-                type="button"
-                onClick={() => onChangeAdmin(name)}
-                className={`admin-pill !min-h-[44px] ${activeAdmin === name ? 'is-active' : ''}`}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+        {/* Admin selector (no label text) */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {ADMINS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => onChangeAdmin(name)}
+              className={`admin-pill !min-h-[44px] ${activeAdmin === name ? 'is-active' : ''}`}
+            >
+              {name}
+            </button>
+          ))}
         </div>
 
-        {/* Manual / Speak to AI Mode Switch */}
+        {/* Manual / Voice Mode Switch (icons only) */}
         {!editingEntry && (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setMode('manual')}
-              className={`glass-btn ${mode === 'manual' ? 'btn-blue' : 'text-[#8F6300]'}`}
+              className={`glass-btn ${mode === 'manual' ? 'btn-blue' : 'text-[#785200]'}`}
+              aria-label="Fill manually"
+              title="Fill manually"
             >
-              Fill manually
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L8 18l-4 1 1-4Z" />
+                <path d="M5 12c1.2-1.2 2.8-1.2 4 0l2.5 2.5" />
+                <path d="M7.5 14.5 5 17" />
+              </svg>
             </button>
             <button
               type="button"
               onClick={() => setMode('voice')}
-              className={`glass-btn ${mode === 'voice' ? 'btn-yellow' : 'text-[#8F6300]'}`}
+              className={`glass-btn ${mode === 'voice' ? 'btn-yellow' : 'text-[#785200]'}`}
+              aria-label="Speak to AI"
+              title="Speak to AI"
             >
-              <Mic size={18} />
-              Speak to AI
+              <Mic size={22} />
             </button>
           </div>
         )}
 
         {/* Voice Recording Panel */}
         {mode === 'voice' && !editingEntry && (
-          <div className="rounded-2xl border-2 border-[#1E1E1E] bg-[#FFF8EA] p-4 flex flex-col items-center gap-3 text-center shadow-[0_4px_0_#1E1E1E]">
-            <div className="text-[13px] font-bold text-[#8F6300]">
-              Speak naturally in English, Swahili, or a mix:
-            </div>
-            <div className="text-[13px] text-[#5A4B45] leading-snug">
-              “Mama Lucy alikuja akachota mitungi 3, hakulipa 20.”<br />
-              “Number 12 alichota mitungi 2, akalipa 20.”
-            </div>
-
+          <div className="rounded-2xl border-2 border-[#1E1E1E] bg-[#FFF8EA] p-5 flex flex-col items-center gap-4 text-center shadow-[0_4px_0_#1E1E1E]">
             {!isOnline ? (
               <div className="review-banner w-full text-center">
-                AI needs internet. Tap “Fill manually” to record offline.
+                AI needs internet. Tap the pen icon offline.
               </div>
             ) : processingVoice ? (
-              <div className="flex items-center gap-2 py-3 font-bold text-[#11477D]">
+              <div className="flex items-center gap-2 py-4 font-bold text-[#11477D]">
                 <Loader2 className="animate-spin" size={20} />
                 Transcribing &amp; filling form…
               </div>
@@ -404,27 +429,23 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
               <button
                 type="button"
                 onClick={stopRecording}
-                className="w-20 h-20 rounded-full border-[3px] border-[#1E1E1E] bg-[#AE2525] text-white shadow-[0_5px_0_#1E1E1E] flex flex-col items-center justify-center gap-1"
+                className="w-24 h-24 rounded-full border-[3px] border-[#1E1E1E] bg-[#AE2525] text-white shadow-[0_5px_0_#1E1E1E] flex flex-col items-center justify-center gap-1"
                 aria-label="Stop recording"
               >
-                <Square size={24} fill="currentColor" />
-                <span className="text-[11px] font-bold">Stop</span>
+                <Square size={26} fill="currentColor" />
+                <span className="text-[12px] font-bold">Stop</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={startRecording}
-                className="w-20 h-20 rounded-full border-[3px] border-[#1E1E1E] bg-[#F6B800] text-[#1E1E1E] shadow-[0_5px_0_#1E1E1E] flex flex-col items-center justify-center gap-1"
+                className="w-24 h-24 rounded-full border-[3px] border-[#1E1E1E] bg-[#F6B800] text-[#1E1E1E] shadow-[0_5px_0_#1E1E1E] flex flex-col items-center justify-center gap-1"
                 aria-label="Start recording"
               >
-                <Mic size={28} />
-                <span className="text-[11px] font-bold">Tap</span>
+                <Mic size={30} />
+                <span className="text-[12px] font-bold">Speak</span>
               </button>
             )}
-
-            <p className="m-0 text-[12px] text-[#5A4B45]">
-              Nothing is saved until you review the filled form and tap Save.
-            </p>
           </div>
         )}
 
@@ -527,31 +548,6 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
               </div>
             </div>
 
-            {/* Quick preset buttons */}
-            <div className="flex flex-wrap gap-1.5">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setJerrycans(String(n))}
-                  className="admin-pill !min-h-[38px] !px-2.5 !text-[12px]"
-                >
-                  {n} {n === 1 ? 'can' : 'cans'}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setJerrycans('0');
-                  setAmountPaid('100');
-                  setIsAdvance(true);
-                }}
-                className="admin-pill !min-h-[38px] !px-2.5 !text-[12px] !text-[#1A4B34]"
-              >
-                +100 adv
-              </button>
-            </div>
-
             {takenNum === 0 && paidNum > 0 && (
               <label className="flex items-center gap-2 text-[14px] font-bold text-[#1A4B34]">
                 <input
@@ -598,57 +594,10 @@ export const EntrySheet: React.FC<EntrySheetProps> = ({
               <input
                 id="entry-desc"
                 className="field-input"
-                placeholder="e.g. Morning fetch, part payment"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={200}
               />
-            </div>
-
-            {/* Deterministic Live Pricing Calculation Box */}
-            <div className="rounded-xl border-2 border-[#1E1E1E] bg-[#FDF9FA] p-3 text-[13px] flex flex-col gap-1.5 shadow-[0_3px_0_#1E1E1E]">
-              <div className="flex justify-between font-bold text-[#11477D]">
-                <span>Entry type</span>
-                <span className="uppercase">{entryTypeLabel}</span>
-              </div>
-              {preview.usedFromOwed > 0 && (
-                <div className="flex justify-between text-[#246144] font-bold">
-                  <span>Used from owed cans (free)</span>
-                  <span>{preview.usedFromOwed}</span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-[#5A4B45]">Sets charged ({preview.billableCans} billable)</span>
-                <span className="font-bold text-[#11477D]">
-                  {preview.sets} × KSh 20 = {formatKSh(preview.charge)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#5A4B45]">Cash paid</span>
-                <span className="font-bold text-[#246144]">−{formatKSh(paidNum)}</span>
-              </div>
-              <div className="border-t border-[#1E1E1E]/15 pt-1.5 flex justify-between text-[15px] font-bold">
-                <span className="text-[#11477D]">New balance</span>
-                <span
-                  className={
-                    projectedBalance > PRICING.debtFlagLimit
-                      ? 'text-[#AE2525]'
-                      : projectedBalance > 0
-                        ? 'text-[#155FA8]'
-                        : 'text-[#246144]'
-                  }
-                >
-                  {projectedBalance > 0
-                    ? `Owes ${formatKSh(projectedBalance)}`
-                    : projectedBalance < 0
-                      ? `Credit ${formatKSh(projectedBalance)}`
-                      : 'Settled'}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#8F6300] font-bold">
-                <span>Cans we owe after</span>
-                <span>{preview.owedAfter} {preview.owedAfter === 1 ? 'can' : 'cans'}</span>
-              </div>
             </div>
 
             {triggersDebtFlag && (

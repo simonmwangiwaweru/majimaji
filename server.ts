@@ -63,7 +63,7 @@ function escapeHtml(str: string): string {
 
 function getEmailConfig() {
   const user = (process.env.GMAIL_USER || '').trim();
-  const pass = (process.env.GMAIL_APP_PASSWORD || '').trim();
+  const pass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
   const recipients = (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim())

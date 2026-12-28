@@ -44,7 +44,15 @@ export const RemindersSheet: React.FC<RemindersSheetProps> = ({
     if (!open) return;
     setFeedback(null);
     fetch('/api/reminders/status')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const text = await r.text();
+        try {
+          return JSON.parse(text);
+        } catch {
+          return null;
+        }
+      })
       .then((data) => setStatus(data))
       .catch(() => setStatus(null));
   }, [open]);
@@ -81,7 +89,20 @@ export const RemindersSheet: React.FC<RemindersSheetProps> = ({
           },
         }),
       });
-      const data = await resp.json();
+      const rawText = await resp.text();
+      let data: { error?: string; recipientCount?: number } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          if (resp.status === 404) {
+            throw new Error(
+              'Reminder route (/api/reminders/send-daily) was not found on this deployment. Redeploy with the latest /api folder.',
+            );
+          }
+          throw new Error(rawText.slice(0, 120) || 'Unexpected response from reminder server.');
+        }
+      }
       if (!resp.ok) throw new Error(data.error || 'Could not send email.');
       const msg = `Sent to ${data.recipientCount} admin email(s)`;
       setFeedback({ ok: true, msg });
